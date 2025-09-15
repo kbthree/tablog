@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>TabLog – Panel</title>
+  <style>
+    :root {
+      --fz: 12.5px;
+      --pad: 6px;
+      --btn-pad: 4px 8px;
+      --radius: 8px;
+    }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; font-size: var(--fz); }
+    header { position: sticky; top: 0; background: #fff; padding: 8px; border-bottom: 1px solid #ddd; display: grid; gap: 6px; }
+    .tabbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .tabbar button { border: 1px solid #ccc; background: #fafafa; padding: var(--btn-pad); border-radius: 999px; cursor: pointer; font-size: var(--fz); }
+    .tabbar button.active { background: #0366d6; color: #fff; border-color: #0366d6; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .status { margin-left: auto; font-size: 11px; color: #666; }
+    #log { padding: 8px; }
+
+    .rowItem { border-bottom: 1px solid #eee; padding: 6px 0; display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+    .meta { font-size: 11px; color: #666; }
+    .type { font-weight: 600; }
+
+    button { border: 1px solid #ccc; background: #fafafa; padding: var(--btn-pad); border-radius: var(--radius); cursor: pointer; font-size: var(--fz); }
+    button:hover { background: #f0f0f0; }
+    input, select { padding: 4px 6px; border: 1px solid #ccc; border-radius: var(--radius); font-size: var(--fz); }
+
+    .url { color: #0366d6; text-decoration: none; }
+
+    .actions { display: flex; gap: 6px; }
+    .section { margin: 10px 0; }
+    .section h3 { margin: 6px 0; font-size: 13px; }
+
+    .cardlist { display: grid; gap: 6px; }
+    .card { border: 1px solid #eee; border-radius: 10px; padding: 6px; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+
+    .favicon {
+      width: 16px; height: 16px; max-width: 16px; max-height: 16px;
+      object-fit: contain; vertical-align: middle; margin-right: 6px;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: var(--fz); }
+    th, td { padding: 4px 6px; border-bottom: 1px solid #efefef; text-align: left; }
+    thead th { position: sticky; top: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="tabbar">
+      <button id="tabQuick" class="active">Quick</button>
+      <button id="tabRaw">Raw</button>
+      <button id="tabVisits">Visits</button>
+      <span class="status" id="status"></span>
+    </div>
+
+    <div class="row" id="controlsQuick">
+      <button id="refreshQuick">Refresh</button>
+      <input id="filterQuick" placeholder="Search open tabs…" />
+      <button id="closeDupesAll">Close Duplicates (All)</button>
+    </div>
+
+    <div class="row" id="controlsRaw" style="display:none">
+      <button id="refreshRaw">Refresh</button>
+      <input id="filterRaw" placeholder="Filter text…" />
+      <select id="limitRaw">
+        <option>200</option><option>500</option><option>1000</option>
+      </select>
+    </div>
+
+    <div class="row" id="controlsVisits" style="display:none">
+      <button id="refreshVisits">Refresh</button>
+      <select id="grouping">
+        <option value="exact">Group by: Exact URL</option>
+        <option value="originPath">Group by: Origin + Path</option>
+      </select>
+      <input id="filterVisits" placeholder="Filter…" />
+    </div>
+  </header>
+  <div id="log"></div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
