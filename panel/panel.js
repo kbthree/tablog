@@ -77,44 +77,152 @@ function buildWindowsSummary(tabs) {
 
 async function refreshQuick() {
   statusEl.textContent = 'Gathering open tabs…';
-  const tabs = await getOpenTabs();
+
+  const [tabs, displays, allWindows] = await Promise.all([
+    getOpenTabs(),
+    new Promise(resolve => chrome.system.display.getInfo(resolve)),
+    new Promise(resolve => chrome.windows.getAll(resolve))
+  ]);
+
   const q = filterQuickEl.value.trim().toLowerCase();
   const openNow = tabs.filter(t => !q || JSON.stringify(t).toLowerCase().includes(q));
-  const wins = buildWindowsSummary(openNow);
 
   const wrap = document.createElement('div');
 
-  // 1) All tabs FIRST
-  wrap.appendChild(renderSection('All Open Tabs', openNow, (t)=>{
-    const card = document.createElement('div'); card.className='card';
-    card.innerHTML = `
-      <div>
-        <img class="favicon" referrerpolicy="no-referrer" src="${iconFor(t.url, t.favIconUrl)}"/>
-        <strong>${t.title || t.url}</strong>
-        <div class="meta">${host(t.url)}</div>
-      </div>`;
-    card.appendChild(openActions(t.url, t.tabId, t.windowId));
-    return card;
-  }));
+  const windowColors = ['#f0f8ff', '#f5f5dc', '#fff0f5', '#f0fff0', '#fafad2'];
+  const windowIdToColor = new Map();
+  let colorIndex = 0;
 
-  // 2) Windows LAST (moved to bottom)
-  wrap.appendChild(renderSection('Windows', wins, (w)=>{
-    const card = document.createElement('div'); card.className='card';
+  const allWindowIds = [...new Set(tabs.map(t => t.windowId))].sort((a, b) => a - b);
+  for (const winId of allWindowIds) {
+    windowIdToColor.set(winId, windowColors[colorIndex % windowColors.length]);
+    colorIndex++;
+  }
+
+  const specialTabs = [];
+  const groupedByHost = new Map();
+
+  const isSpecial = (t) => host(t.url).endsWith('meet.google.com') || host(t.url).endsWith('youtube.com');
+
+  for (const t of openNow) {
+    if (isSpecial(t)) {
+      specialTabs.push(t);
+    } else {
+      const h = host(t.url) || 'other';
+      if (!groupedByHost.has(h)) {
+        groupedByHost.set(h, []);
+      }
+      groupedByHost.get(h).push(t);
+    }
+  }
+
+  specialTabs.sort((a, b) => {
+    const aIsMeeting = host(a.url).endsWith('meet.google.com') && a.audible;
+    const bIsMeeting = host(b.url).endsWith('meet.google.com') && b.audible;
+    if (aIsMeeting && !bIsMeeting) return -1;
+    if (!aIsMeeting && bIsMeeting) return 1;
+    return 0;
+  });
+
+  if (specialTabs.length > 0) {
+    wrap.appendChild(renderSection('Priority', specialTabs, (t) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.backgroundColor = windowIdToColor.get(t.windowId);
+      const isMeeting = host(t.url).endsWith('meet.google.com') && t.audible;
+      if (isMeeting) {
+        card.innerHTML = `<div><strong>Active Meeting</strong></div>`;
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const focusBtn = document.createElement('button');
+        focusBtn.textContent = 'Focus';
+        focusBtn.onclick = async () => {
+          await chrome.runtime.sendMessage({ type: 'FOCUS_TAB', tabId: t.tabId, windowId: t.windowId });
+        };
+        actions.appendChild(focusBtn);
+        card.appendChild(actions);
+      } else {
+        card.innerHTML = `
+          <div>
+            <img class="favicon" referrerpolicy="no-referrer" src="${iconFor(t.url, t.favIconUrl)}"/>
+            <strong>${t.title || t.url}</strong>
+            <div class="meta">${host(t.url)}</div>
+          </div>`;
+        card.appendChild(openActions(t.url, t.tabId, t.windowId));
+      }
+      return card;
+    }));
+  }
+
+  const sortedHosts = Array.from(groupedByHost.keys()).sort();
+  const googleSites = sortedHosts.filter(h => h.endsWith('google.com'));
+  const otherSites = sortedHosts.filter(h => !h.endsWith('google.com'));
+
+  const renderHostGroup = (h) => {
+    const hostTabs = groupedByHost.get(h);
+    wrap.appendChild(renderSection(h, hostTabs, (t) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.backgroundColor = windowIdToColor.get(t.windowId);
+      card.innerHTML = `
+        <div>
+          <img class="favicon" referrerpolicy="no-referrer" src="${iconFor(t.url, t.favIconUrl)}"/>
+          <strong>${t.title || t.url}</strong>
+          <div class="meta">${host(t.url)}</div>
+        </div>`;
+      card.appendChild(openActions(t.url, t.tabId, t.windowId));
+      return card;
+    }));
+  };
+
+  googleSites.forEach(renderHostGroup);
+  otherSites.forEach(renderHostGroup);
+
+  function getDisplayForWindow(win) {
+    for (const display of displays) {
+      const d = display.bounds;
+      if (win.left >= d.left && win.left < (d.left + d.width) && win.top >= d.top && win.top < (d.top + d.height)) {
+        return display;
+      }
+    }
+    return displays.find(d => d.isPrimary) || displays[0];
+  }
+
+  const windowMap = new Map(allWindows.map(w => [w.id, w]));
+  const wins = buildWindowsSummary(openNow);
+
+  wrap.appendChild(renderSection('Windows', wins, (w) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.backgroundColor = windowIdToColor.get(w.windowId);
+
+    const fullWindow = windowMap.get(w.windowId);
+    const display = fullWindow ? getDisplayForWindow(fullWindow) : null;
+    const displayName = display ? display.name : `Window ${w.windowId}`;
+
     const title = document.createElement('div');
-    title.innerHTML = `<strong>Window ${w.windowId}</strong><div class="meta">${w.tabs.length} tabs</div>`;
-    const actions = document.createElement('div'); actions.className='actions';
-    const focusBtn = document.createElement('button'); focusBtn.textContent='Focus';
-    focusBtn.onclick = async ()=>{ await chrome.windows.update(w.windowId, { focused: true }); };
-    const closeBtn = document.createElement('button'); closeBtn.textContent='Close window';
-    closeBtn.onclick = async ()=>{ await chrome.runtime.sendMessage({ type:'CLOSE_WINDOW', windowId: w.windowId }); refreshQuick(); };
-    const dedupeBtn = document.createElement('button'); dedupeBtn.textContent='Close duplicates (here)';
-    dedupeBtn.onclick = async ()=>{ await chrome.runtime.sendMessage({ type:'CLOSE_DUPLICATES', scope:'window', windowId: w.windowId, mode:'originPath' }); refreshQuick(); };
-    actions.appendChild(focusBtn); actions.appendChild(dedupeBtn); actions.appendChild(closeBtn);
-    card.appendChild(title); card.appendChild(actions);
+    title.innerHTML = `<strong>${displayName}</strong><div class="meta">${w.tabs.length} tabs</div>`;
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const focusBtn = document.createElement('button');
+    focusBtn.textContent = 'Focus';
+    focusBtn.onclick = async () => { await chrome.windows.update(w.windowId, { focused: true }); };
+    const closeBtn = document.createElement('button');
+    closeBtn.textContent = 'Close window';
+    closeBtn.onclick = async () => { await chrome.runtime.sendMessage({ type: 'CLOSE_WINDOW', windowId: w.windowId }); refreshQuick(); };
+    const dedupeBtn = document.createElement('button');
+    dedupeBtn.textContent = 'Close duplicates (here)';
+    dedupeBtn.onclick = async () => { await chrome.runtime.sendMessage({ type: 'CLOSE_DUPLICATES', scope: 'window', windowId: w.windowId, mode: 'originPath' }); refreshQuick(); };
+    actions.appendChild(focusBtn);
+    actions.appendChild(dedupeBtn);
+    actions.appendChild(closeBtn);
+    card.appendChild(title);
+    card.appendChild(actions);
     return card;
   }));
 
-  logEl.innerHTML = ''; logEl.appendChild(wrap);
+  logEl.innerHTML = '';
+  logEl.appendChild(wrap);
   statusEl.textContent = `${openNow.length} open tabs • ${wins.length} windows`;
 }
 

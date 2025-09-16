@@ -14,7 +14,8 @@
     "tabs",
     "storage",
     "scripting",
-    "webNavigation"
+    "webNavigation",
+    "system.display"
   ],
   "host_permissions": [
     "<all_urls>"
